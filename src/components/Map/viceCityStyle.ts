@@ -329,13 +329,14 @@ export function applyViceCityTheme(
     );
   }
 
-  // 9. Add 2-tier LOD 3D Vice City Buildings (fill-extrusion)
-  // Tier 1 (vice-3d-skyline): Tall buildings >= 22m stay visible from zoom 13 for Miami skyline
-  // Tier 2 (vice-3d-buildings): Low-rise buildings < 22m fade in from zoom 13.8 for performance
+  // 9. Add 3D Vice City Buildings (fill-extrusion)
+  // OpenFreeMap provides 3D building heights (render_height) starting at z14 tiles.
+  // Fade height & opacity smoothly from 14.05 -> 14.9 so buildings dissolve gently
+  // before MapLibre switches down to z13 tiles (eliminating abrupt pop-out).
   const sourceId = buildingSourceId ?? 'openmaptiles';
   const sourceLayer = buildingSourceLayer ?? 'building';
 
-  if (map.getSource(sourceId)) {
+  if (map.getSource(sourceId) && !map.getLayer('vice-3d-buildings')) {
     const heightExpr: maplibregl.ExpressionSpecification = [
       'coalesce',
       ['get', 'render_height'],
@@ -384,77 +385,39 @@ export function applyViceCityTheme(
 
     const buildingOpacity = isLight ? 0.98 : 0.95;
 
-    if (!map.getLayer('vice-3d-skyline')) {
-      map.addLayer(
-        {
-          id: 'vice-3d-skyline',
-          source: sourceId,
-          'source-layer': sourceLayer,
-          type: 'fill-extrusion',
-          minzoom: 13.05,
-          filter: ['all', ['!=', ['get', 'hide_3d'], true], ['>=', heightExpr, 22]],
-          paint: {
-            'fill-extrusion-color': buildingColorExpr,
-            'fill-extrusion-height': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              13.05,
-              0,
-              14.1,
-              heightExpr,
-            ],
-            'fill-extrusion-base': baseExpr,
-            'fill-extrusion-opacity': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              13.05,
-              0,
-              13.85,
-              buildingOpacity,
-            ],
-          },
+    map.addLayer(
+      {
+        id: 'vice-3d-buildings',
+        source: sourceId,
+        'source-layer': sourceLayer,
+        type: 'fill-extrusion',
+        minzoom: 14.02,
+        filter: ['!=', ['get', 'hide_3d'], true],
+        paint: {
+          'fill-extrusion-color': buildingColorExpr,
+          'fill-extrusion-height': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            14.05,
+            0,
+            14.9,
+            heightExpr,
+          ],
+          'fill-extrusion-base': baseExpr,
+          'fill-extrusion-opacity': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            14.05,
+            0,
+            14.6,
+            buildingOpacity,
+          ],
         },
-        firstSymbolLayerId
-      );
-    }
-
-    if (!map.getLayer('vice-3d-buildings')) {
-      map.addLayer(
-        {
-          id: 'vice-3d-buildings',
-          source: sourceId,
-          'source-layer': sourceLayer,
-          type: 'fill-extrusion',
-          minzoom: 13.6,
-          filter: ['all', ['!=', ['get', 'hide_3d'], true], ['<', heightExpr, 22]],
-          paint: {
-            'fill-extrusion-color': buildingColorExpr,
-            'fill-extrusion-height': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              13.6,
-              0,
-              14.6,
-              heightExpr,
-            ],
-            'fill-extrusion-base': baseExpr,
-            'fill-extrusion-opacity': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              13.6,
-              0,
-              14.3,
-              buildingOpacity,
-            ],
-          },
-        },
-        firstSymbolLayerId
-      );
-    }
+      },
+      firstSymbolLayerId
+    );
   }
 
   // 10. Atmospheric lighting for 3D buildings
