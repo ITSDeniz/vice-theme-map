@@ -150,7 +150,12 @@ export function applyViceCityTheme(
     }
 
     // 6. Flat 2D building footprints & hide any pre-existing 3D building layer so ours is authoritative
-    if (id.includes('building') && layer.type === 'fill-extrusion' && layer.id !== 'vice-3d-buildings') {
+    if (
+      id.includes('building') &&
+      layer.type === 'fill-extrusion' &&
+      layer.id !== 'vice-3d-buildings' &&
+      layer.id !== 'vice-3d-skyline'
+    ) {
       try {
         map.setLayoutProperty(layer.id, 'visibility', 'none');
       } catch {
@@ -324,69 +329,111 @@ export function applyViceCityTheme(
     );
   }
 
-  // 9. Add 3D Vice City Buildings (fill-extrusion)
-  const extrusionLayerId = 'vice-3d-buildings';
-  if (!map.getLayer(extrusionLayerId)) {
-    const sourceId = buildingSourceId ?? 'openmaptiles';
-    const sourceLayer = buildingSourceLayer ?? 'building';
+  // 9. Add 2-tier LOD 3D Vice City Buildings (fill-extrusion)
+  // Tier 1 (vice-3d-skyline): Tall buildings >= 22m stay visible from zoom 13 for Miami skyline
+  // Tier 2 (vice-3d-buildings): Low-rise buildings < 22m fade in from zoom 13.8 for performance
+  const sourceId = buildingSourceId ?? 'openmaptiles';
+  const sourceLayer = buildingSourceLayer ?? 'building';
 
-    if (map.getSource(sourceId)) {
+  if (map.getSource(sourceId)) {
+    const heightExpr: maplibregl.ExpressionSpecification = [
+      'coalesce',
+      ['get', 'render_height'],
+      ['get', 'height'],
+      12,
+    ];
+
+    const baseExpr: maplibregl.ExpressionSpecification = [
+      'coalesce',
+      ['get', 'render_min_height'],
+      ['get', 'min_height'],
+      0,
+    ];
+
+    const buildingColorExpr: maplibregl.ExpressionSpecification = isLight
+      ? [
+          'interpolate',
+          ['linear'],
+          heightExpr,
+          0,
+          '#e5ecf3',
+          18,
+          '#cedce9',
+          45,
+          '#adc3da',
+          95,
+          '#86a5c6',
+          170,
+          '#6386ad',
+        ]
+      : [
+          'interpolate',
+          ['linear'],
+          heightExpr,
+          0,
+          '#131329',
+          25,
+          '#1b1738',
+          60,
+          '#271c4a',
+          120,
+          '#3b1d5e',
+          200,
+          '#4c1d6e',
+        ];
+
+    const buildingOpacity = isLight ? 0.98 : 0.95;
+
+    if (!map.getLayer('vice-3d-skyline')) {
       map.addLayer(
         {
-          id: extrusionLayerId,
+          id: 'vice-3d-skyline',
           source: sourceId,
           'source-layer': sourceLayer,
           type: 'fill-extrusion',
-          minzoom: 13.5,
-          filter: ['!=', ['get', 'hide_3d'], true],
+          minzoom: 13,
+          filter: ['all', ['!=', ['get', 'hide_3d'], true], ['>=', heightExpr, 22]],
           paint: {
-            'fill-extrusion-color': isLight
-              ? [
-                  'interpolate',
-                  ['linear'],
-                  ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
-                  0,
-                  '#e5ecf3',
-                  18,
-                  '#cedce9',
-                  45,
-                  '#adc3da',
-                  95,
-                  '#86a5c6',
-                  170,
-                  '#6386ad',
-                ]
-              : [
-                  'interpolate',
-                  ['linear'],
-                  ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
-                  0,
-                  '#131329',
-                  25,
-                  '#1b1738',
-                  60,
-                  '#271c4a',
-                  120,
-                  '#3b1d5e',
-                  200,
-                  '#4c1d6e',
-                ],
+            'fill-extrusion-color': buildingColorExpr,
             'fill-extrusion-height': [
               'interpolate',
               ['linear'],
               ['zoom'],
-              13.5,
+              13,
               0,
-              14.5,
-              ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
+              13.4,
+              heightExpr,
             ],
-            'fill-extrusion-base': [
-              'coalesce',
-              ['get', 'render_min_height'],
-              ['get', 'min_height'],
+            'fill-extrusion-base': baseExpr,
+            'fill-extrusion-opacity': buildingOpacity,
+          },
+        },
+        firstSymbolLayerId
+      );
+    }
+
+    if (!map.getLayer('vice-3d-buildings')) {
+      map.addLayer(
+        {
+          id: 'vice-3d-buildings',
+          source: sourceId,
+          'source-layer': sourceLayer,
+          type: 'fill-extrusion',
+          minzoom: 13.8,
+          filter: ['all', ['!=', ['get', 'hide_3d'], true], ['<', heightExpr, 22]],
+          paint: {
+            'fill-extrusion-color': buildingColorExpr,
+            'fill-extrusion-height': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              13.8,
               0,
+              14.4,
+              heightExpr,
             ],
-            'fill-extrusion-opacity': isLight ? 0.98 : 0.95,
+            'fill-extrusion-base': baseExpr,
+            'fill-extrusion-opacity': buildingOpacity,
           },
         },
         firstSymbolLayerId
