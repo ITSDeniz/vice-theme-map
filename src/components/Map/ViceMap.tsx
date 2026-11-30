@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
-import type { Feature, LineString } from 'geojson';
+import type { Feature, FeatureCollection, LineString, Point } from 'geojson';
 import { useNavStore, MIAMI_DEFAULT_COORDS } from '../../store/useNavStore';
 import {
   applyViceCityTheme,
@@ -16,6 +16,10 @@ const ROUTE_BLOOM_LAYER_ID = 'vice-route-bloom';
 const ROUTE_GLOW_LAYER_ID = 'vice-route-glow';
 const ROUTE_CORE_LAYER_ID = 'vice-route-core';
 
+const DEST_SOURCE_ID = 'vice-dest-source';
+const DEST_HALO_LAYER_ID = 'vice-dest-halo';
+const DEST_CORE_LAYER_ID = 'vice-dest-core';
+
 const EMPTY_ROUTE_GEOJSON: Feature<LineString> = {
   type: 'Feature',
   properties: {},
@@ -23,6 +27,11 @@ const EMPTY_ROUTE_GEOJSON: Feature<LineString> = {
     type: 'LineString',
     coordinates: [],
   },
+};
+
+const EMPTY_DEST_GEOJSON: FeatureCollection<Point> = {
+  type: 'FeatureCollection',
+  features: [],
 };
 
 function ensureRouteLayers(map: maplibregl.Map) {
@@ -88,13 +97,74 @@ function ensureRouteLayers(map: maplibregl.Map) {
       },
     });
   }
+
+  // Native WebGL destination endpoint (zero Safari DOM/CSS 3D parallax drift on zoom)
+  if (!map.getSource(DEST_SOURCE_ID)) {
+    map.addSource(DEST_SOURCE_ID, {
+      type: 'geojson',
+      data: EMPTY_DEST_GEOJSON,
+    });
+  }
+
+  if (!map.getLayer(DEST_HALO_LAYER_ID)) {
+    map.addLayer({
+      id: DEST_HALO_LAYER_ID,
+      type: 'circle',
+      source: DEST_SOURCE_ID,
+      paint: {
+        'circle-radius': 13,
+        'circle-color': '#ff1f7a',
+        'circle-opacity': 0.28,
+        'circle-stroke-width': 1.5,
+        'circle-stroke-color': '#ff1f7a',
+        'circle-stroke-opacity': 0.75,
+        'circle-pitch-alignment': 'map',
+      },
+    });
+  }
+
+  if (!map.getLayer(DEST_CORE_LAYER_ID)) {
+    map.addLayer({
+      id: DEST_CORE_LAYER_ID,
+      type: 'circle',
+      source: DEST_SOURCE_ID,
+      paint: {
+        'circle-radius': 6,
+        'circle-color': '#ff1f7a',
+        'circle-stroke-width': 2.5,
+        'circle-stroke-color': '#ffffff',
+        'circle-pitch-alignment': 'map',
+      },
+    });
+  }
+}
+
+function syncDestSource(
+  map: maplibregl.Map,
+  coords: [number, number] | null
+): void {
+  const src = map.getSource(DEST_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+  if (!src) return;
+  if (!coords) {
+    src.setData(EMPTY_DEST_GEOJSON);
+    return;
+  }
+  src.setData({
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'Point', coordinates: coords },
+      },
+    ],
+  });
 }
 
 export function ViceMap() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const destMarkerRef = useRef<maplibregl.Marker | null>(null);
   const styleLoadedRef = useRef<boolean>(false);
   const appliedThemeRef = useRef<string | null>(null);
 
@@ -157,11 +227,19 @@ export function ViceMap() {
       ensureRouteLayers(map);
       styleLoadedRef.current = true;
 
-      // Render any route that was set before style finished loading
-      const currentRoute = useNavStore.getState().route;
+      // Render any route & destination that were set before style finished loading
+      const state = useNavStore.getState();
       const src = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-      if (src && currentRoute) {
-        src.setData(currentRoute.geometry);
+      if (src && state.route) {
+        src.setData(state.route.geometry);
+      }
+      if (state.destination) {
+        const coords = state.route?.geometry.geometry.coordinates;
+        const endPt =
+          coords && coords.length >= 2
+            ? (coords[coords.length - 1] as [number, number])
+            : state.destination.coordinates;
+        syncDestSource(map, endPt);
       }
     });
 
@@ -287,8 +365,6 @@ export function ViceMap() {
 
     return () => {
       resizeObserver.disconnect();
-      destMarkerRef.current?.remove();
-      destMarkerRef.current = null;
       userMarkerRef.current?.remove();
       userMarkerRef.current = null;
       styleLoadedRef.current = false;
@@ -320,14 +396,14 @@ export function ViceMap() {
     userMarkerRef.current.setLngLat(startPoint);
   }, [activeOriginCoords, route]);
 
-  // Sync destination marker (snap to route endpoint when a route exists)
+  // Sync WebGL destination endpoint (locked to route endpoint in exact same WebGL projection)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !styleLoadedRef.current) return;
 
+    ensureRouteLayers(map);
     if (!destination) {
-      destMarkerRef.current?.remove();
-      destMarkerRef.current = null;
+      syncDestSource(map, null);
       return;
     }
 
@@ -337,24 +413,7 @@ export function ViceMap() {
         ? (coords[coords.length - 1] as [number, number])
         : destination.coordinates;
 
-    if (!destMarkerRef.current) {
-      const destEl = document.createElement('div');
-      destEl.className = 'vice-dest-marker';
-      destEl.innerHTML = `
-        <div class="vice-dest-marker-ring"></div>
-        <div class="vice-dest-marker-core"></div>
-      `;
-      destMarkerRef.current = new maplibregl.Marker({
-        element: destEl,
-        anchor: 'center',
-        pitchAlignment: 'map',
-        rotationAlignment: 'map',
-      })
-        .setLngLat(endPoint)
-        .addTo(map);
-    } else {
-      destMarkerRef.current.setLngLat(endPoint);
-    }
+    syncDestSource(map, endPoint);
   }, [destination, route]);
 
   // Sync Neon Pink route GeoJSON and fit bounds
