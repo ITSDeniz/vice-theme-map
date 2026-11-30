@@ -270,6 +270,8 @@ export function ViceMap() {
     userMarkerRef.current = new maplibregl.Marker({
       element: markerEl,
       anchor: 'center',
+      pitchAlignment: 'map',
+      rotationAlignment: 'map',
     })
       .setLngLat(initialLocation)
       .addTo(map);
@@ -307,14 +309,18 @@ export function ViceMap() {
     );
   }, [theme]);
 
-  // Sync active start marker position (custom origin or user GPS)
+  // Sync active start marker position (snap to route start when a route exists so it never drifts on zoom)
   useEffect(() => {
-    if (userMarkerRef.current) {
-      userMarkerRef.current.setLngLat(activeOriginCoords);
-    }
-  }, [activeOriginCoords]);
+    if (!userMarkerRef.current) return;
+    const coords = route?.geometry.geometry.coordinates;
+    const startPoint =
+      coords && coords.length >= 2
+        ? (coords[0] as [number, number])
+        : activeOriginCoords;
+    userMarkerRef.current.setLngLat(startPoint);
+  }, [activeOriginCoords, route]);
 
-  // Sync destination marker
+  // Sync destination marker (snap to route endpoint when a route exists)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -324,6 +330,12 @@ export function ViceMap() {
       destMarkerRef.current = null;
       return;
     }
+
+    const coords = route?.geometry.geometry.coordinates;
+    const endPoint =
+      coords && coords.length >= 2
+        ? (coords[coords.length - 1] as [number, number])
+        : destination.coordinates;
 
     if (!destMarkerRef.current) {
       const destEl = document.createElement('div');
@@ -335,13 +347,15 @@ export function ViceMap() {
       destMarkerRef.current = new maplibregl.Marker({
         element: destEl,
         anchor: 'center',
+        pitchAlignment: 'map',
+        rotationAlignment: 'map',
       })
-        .setLngLat(destination.coordinates)
+        .setLngLat(endPoint)
         .addTo(map);
     } else {
-      destMarkerRef.current.setLngLat(destination.coordinates);
+      destMarkerRef.current.setLngLat(endPoint);
     }
-  }, [destination]);
+  }, [destination, route]);
 
   // Sync Neon Pink route GeoJSON and fit bounds
   useEffect(() => {
