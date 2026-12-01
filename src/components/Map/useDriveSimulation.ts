@@ -288,7 +288,7 @@ export function useDriveSimulation(
     map.easeTo({
       center: startCoords,
       zoom: 17,
-      pitch: 65,
+      pitch: 56,
       bearing: sim.cameraBearing,
       duration: transitionDurationMs,
       easing: (t) => 1 - Math.pow(1 - t, 3),
@@ -385,7 +385,7 @@ export function useDriveSimulation(
         map.jumpTo({
           center: newCoords,
           bearing: sim.cameraBearing,
-          pitch: 65,
+          pitch: 56,
           zoom: sim.smoothZoom,
         });
       }

@@ -6,6 +6,7 @@ import {
   applyViceCityTheme,
   OPENFREEMAP_DARK_STYLE,
   OPENFREEMAP_LIGHT_STYLE,
+  setBuildingsDriveMode,
 } from './viceCityStyle';
 import { reverseGeocode } from '../../services/geocoding';
 import { fetchRoute } from '../../services/routing';
@@ -170,6 +171,7 @@ export function ViceMap() {
 
   const theme = useNavStore((s) => s.theme);
   const mapMode = useNavStore((s) => s.mapMode);
+  const simulationStatus = useNavStore((s) => s.simulationStatus);
   const userLocation = useNavStore((s) => s.userLocation);
   const origin = useNavStore((s) => s.origin);
   const destination = useNavStore((s) => s.destination);
@@ -222,13 +224,17 @@ export function ViceMap() {
     syncCompassBearing();
 
     map.on('style.load', () => {
-      const currentTheme = useNavStore.getState().theme;
-      applyViceCityTheme(map, currentTheme);
+      const state = useNavStore.getState();
+      applyViceCityTheme(map, state.theme);
       ensureRouteLayers(map);
+      setBuildingsDriveMode(
+        map,
+        state.simulationStatus === 'playing',
+        state.theme
+      );
       styleLoadedRef.current = true;
 
       // Render any route & destination that were set before style finished loading
-      const state = useNavStore.getState();
       const src = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
       if (src && state.route) {
         src.setData(state.route.geometry);
@@ -372,6 +378,13 @@ export function ViceMap() {
       mapRef.current = null;
     };
   }, []);
+
+  // Make 3D buildings semi-translucent during active Demo Drive for road readability
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleLoadedRef.current) return;
+    setBuildingsDriveMode(map, simulationStatus === 'playing', theme);
+  }, [simulationStatus, theme]);
 
   // Switch between Vice City Light and Dark styles when theme changes
   useEffect(() => {
