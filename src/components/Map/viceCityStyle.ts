@@ -405,6 +405,7 @@ export function applyViceCityTheme(
             heightExpr,
           ],
           'fill-extrusion-base': baseExpr,
+          'fill-extrusion-opacity-transition': { duration: 450, delay: 0 },
           'fill-extrusion-opacity': [
             'interpolate',
             ['linear'],
@@ -439,5 +440,38 @@ export function applyViceCityTheme(
     );
   } catch {
     // Ignore light errors on unsupported styles
+  }
+}
+
+/**
+ * Adjusts 3D building opacity during active Demo Drive so upcoming roads,
+ * intersections, and the neon route remain clearly visible behind tall towers.
+ */
+export function setBuildingsDriveMode(
+  map: maplibregl.Map,
+  isDriving: boolean,
+  theme: ThemeMode
+): void {
+  if (!map.getLayer('vice-3d-buildings')) return;
+  const targetOpacity = isDriving
+    ? theme === 'light'
+      ? 0.42
+      : 0.48
+    : theme === 'light'
+      ? 0.98
+      : 0.95;
+
+  try {
+    map.setPaintProperty('vice-3d-buildings', 'fill-extrusion-opacity', [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      14.05,
+      0,
+      14.6,
+      targetOpacity,
+    ]);
+  } catch {
+    // ignore if style is mid-reload
   }
 }
