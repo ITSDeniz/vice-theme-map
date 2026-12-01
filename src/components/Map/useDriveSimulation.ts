@@ -161,6 +161,7 @@ interface SimRefs {
   currentSpeedKmh: number;
   vehicleBearing: number;
   cameraBearing: number;
+  smoothPitch: number;
   smoothZoom: number;
   cameraTransitionEnd: number;
 }
@@ -183,6 +184,7 @@ export function useDriveSimulation(
     currentSpeedKmh: 0,
     vehicleBearing: 0,
     cameraBearing: 0,
+    smoothPitch: 56,
     smoothZoom: 17,
     cameraTransitionEnd: 0,
   });
@@ -270,6 +272,7 @@ export function useDriveSimulation(
     if (sim.distanceTraveledKm === 0) {
       sim.vehicleBearing = initialBearing;
       sim.cameraBearing = initialBearing;
+      sim.smoothPitch = useNavStore.getState().mapMode === '2D' ? 0 : 56;
       sim.smoothZoom = 17;
       sim.currentSpeedKmh = 26;
     }
@@ -285,10 +288,13 @@ export function useDriveSimulation(
     const transitionDurationMs = 850;
     sim.cameraTransitionEnd = performance.now() + transitionDurationMs;
 
+    const initialTargetPitch = useNavStore.getState().mapMode === '2D' ? 0 : 56;
+    sim.smoothPitch = initialTargetPitch;
+
     map.easeTo({
       center: startCoords,
       zoom: 17,
-      pitch: 56,
+      pitch: initialTargetPitch,
       bearing: sim.cameraBearing,
       duration: transitionDurationMs,
       easing: (t) => 1 - Math.pow(1 - t, 3),
@@ -376,16 +382,19 @@ export function useDriveSimulation(
       // Update native WebGL vehicle layer (same frame & projection as the route line)
       setVehiclePoint(map, newCoords, sim.vehicleBearing);
 
-      // Speed-reactive chase zoom
+      // Speed-reactive chase zoom & smooth 2D/3D pitch toggle during drive
       const speedNorm = Math.min(1, Math.max(0, (sim.currentSpeedKmh - 28) / 70));
       const targetZoom = 17.35 - speedNorm * 0.6;
       sim.smoothZoom += (targetZoom - sim.smoothZoom) * (1 - Math.exp(-dtSec * 3.2));
+
+      const targetPitch = state.mapMode === '2D' ? 0 : 56;
+      sim.smoothPitch += (targetPitch - sim.smoothPitch) * (1 - Math.exp(-dtSec * 6.5));
 
       if (now >= sim.cameraTransitionEnd) {
         map.jumpTo({
           center: newCoords,
           bearing: sim.cameraBearing,
-          pitch: 56,
+          pitch: sim.smoothPitch,
           zoom: sim.smoothZoom,
         });
       }

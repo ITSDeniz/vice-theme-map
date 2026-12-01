@@ -463,10 +463,10 @@ export function ViceMap() {
     }
   }, [route]);
 
-  // Smoothly transition between 2D and 3D map perspectives
+  // Smoothly transition between 2D and 3D map perspectives (when not actively driving)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || useNavStore.getState().simulationStatus === 'playing') return;
 
     map.easeTo({
       pitch: mapMode === '3D' ? 58 : 0,
